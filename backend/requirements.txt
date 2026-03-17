@@ -1,0 +1,15 @@
+fastapi
+uvicorn
+python-dotenv
+pydantic
+anthropic
+google-generativeai
+Pillow
+numpy
+gradio_client
+trimesh
+huggingface_hub
+transformers
+torch
+python-multipart
+httpx

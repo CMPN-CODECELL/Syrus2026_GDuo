@@ -1,0 +1,80 @@
+@import "tailwindcss";
+
+:root {
+  --cream:       #FDF9F4;
+  --cream-2:     #F7F0E6;
+  --parchment:   #EDE0CC;
+  --gold:        #B8860B;
+  --gold-light:  #D4A840;
+  --gold-pale:   #FBF3DC;
+  --gold-border: #E2CA80;
+  --brown:       #2C1A0E;
+  --brown-mid:   #6B4226;
+  --brown-light: #9C7B5A;
+  --warm-gray:   #8A7968;
+  --warm-border: #E4D5BE;
+  --shadow-sm:   rgba(44,24,16,0.06);
+  --shadow-md:   rgba(44,24,16,0.12);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+  background: var(--cream);
+  color: var(--brown);
+  -webkit-font-smoothing: antialiased;
+  font-family: 'DM Sans', system-ui, sans-serif;
+}
+
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 3px;
+  background: var(--warm-border);
+  border-radius: 3px;
+  outline: none;
+  cursor: pointer;
+}
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px; height: 16px;
+  border-radius: 50%;
+  background: var(--gold);
+  cursor: pointer;
+  border: 2px solid white;
+  box-shadow: 0 1px 6px var(--shadow-md);
+  transition: transform 0.12s;
+}
+input[type='range']::-webkit-slider-thumb:hover { transform: scale(1.18); }
+input[type='range']::-moz-range-thumb {
+  width: 16px; height: 16px;
+  border-radius: 50%;
+  background: var(--gold);
+  border: 2px solid white;
+}
+
+.scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--parchment) transparent;
+}
+.scrollbar-thin::-webkit-scrollbar { width: 4px; }
+.scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+.scrollbar-thin::-webkit-scrollbar-thumb { background: var(--parchment); border-radius: 4px; }
+
+@keyframes progress {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(200%); }
+}
+@keyframes glow-pulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
+}
+@keyframes bounce-dot {
+  0%, 100% { transform: translateY(0); opacity: 0.35; }
+  50% { transform: translateY(-4px); opacity: 1; }
+}
+@keyframes spin-ring { to { transform: rotate(360deg); } }
+
+.glow-pulse { animation: glow-pulse 3s ease-in-out infinite; }
