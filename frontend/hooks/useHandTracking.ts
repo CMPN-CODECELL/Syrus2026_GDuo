@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { HandLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
 
 export const useHandTracking = () => {
     const [landmarks, setLandmarks] = useState<any>(null);
     const [isLoading, setIsLoading] = useState(true);
     const handLandmarkerRef = useRef<HandLandmarker | null>(null);
+    const lastUpdateRef = useRef<number>(0);
+    const lastLandmarksRef = useRef<any>(null);
 
     useEffect(() => {
         const init = async () => {
@@ -30,16 +32,24 @@ export const useHandTracking = () => {
         init();
     }, []);
 
-    const detectHands = (video: HTMLVideoElement) => {
+    const detectHands = useCallback((video: HTMLVideoElement) => {
         if (!handLandmarkerRef.current) return;
+        const now = performance.now();
+        if (now - lastUpdateRef.current < 50) return; // throttle updates ~20fps
         const startTimeMs = performance.now();
         const results = handLandmarkerRef.current.detectForVideo(video, startTimeMs);
-        if (results.landmarks && results.landmarks.length > 0) {
-            setLandmarks(results.landmarks[0]);
-        } else {
-            setLandmarks(null);
+        const next = results.landmarks && results.landmarks.length > 0 ? results.landmarks[0] : null;
+        const prev = lastLandmarksRef.current;
+        if (!prev && !next) return;
+        if (prev && next) {
+            const dx = Math.abs(prev[13]?.x - next[13]?.x);
+            const dy = Math.abs(prev[13]?.y - next[13]?.y);
+            if (dx < 0.001 && dy < 0.001) return;
         }
-    };
+        lastUpdateRef.current = now;
+        lastLandmarksRef.current = next;
+        setLandmarks(next);
+    }, []);
 
     return { landmarks, isLoading, detectHands };
 };

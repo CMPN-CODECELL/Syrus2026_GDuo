@@ -1,7 +1,7 @@
 export interface RingConfig {
     style: 'solitaire' | 'halo' | 'eternity' | 'cluster' | 'split' | 'pave';
     metal: 'gold' | 'silver' | 'platinum' | 'rose-gold' | 'blackened';
-    gem: 'diamond' | 'ruby' | 'emerald' | 'sapphire' | 'amethyst' | 'topaz' | 'morganite' | 'none';
+    gem: 'diamond' | 'cubic-zirconia' | 'ruby' | 'emerald' | 'sapphire' | 'amethyst' | 'topaz' | 'morganite' | 'none';
     gemShape: 'round' | 'princess' | 'emerald-cut' | 'marquise' | 'oval' | 'pear' | 'cushion';
     gemSize: number;      // 0.3 (tiny) → 1.0 (medium) → 2.2 (statement)
     bandWidth: number;    // 0.07 (thin) → 0.32 (bold)
@@ -48,6 +48,7 @@ export const METAL_COLORS: Record<RingConfig['metal'], string> = {
 
 export const GEM_COLORS: Record<RingConfig['gem'], string> = {
     diamond: '#B9F2FF',
+    'cubic-zirconia': '#E8F6FF',
     ruby: '#E0115F',
     emerald: '#50C878',
     sapphire: '#0F52BA',

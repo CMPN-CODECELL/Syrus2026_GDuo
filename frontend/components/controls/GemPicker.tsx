@@ -4,6 +4,7 @@ import { RingConfig, GEM_COLORS } from '@/lib/types';
 
 const GEMS: { value: RingConfig['gem']; label: string; origin: string }[] = [
   { value:'diamond',   label:'Diamond',   origin:'Brilliant' },
+  { value:'cubic-zirconia', label:'Cubic Zirconia', origin:'Lab-grown' },
   { value:'ruby',      label:'Ruby',      origin:'Burma' },
   { value:'emerald',   label:'Emerald',   origin:'Colombia' },
   { value:'sapphire',  label:'Sapphire',  origin:'Sri Lanka' },
@@ -15,6 +16,7 @@ const GEMS: { value: RingConfig['gem']; label: string; origin: string }[] = [
 
 const GEM_SWATCHES: Record<string, string> = {
   diamond:  'linear-gradient(135deg,#F8FCFF,#C8E0F4)',
+  'cubic-zirconia': 'linear-gradient(135deg,#F8FCFF,#DDEAF5)',
   ruby:     'linear-gradient(135deg,#EE2255,#AA0022)',
   emerald:  'linear-gradient(135deg,#22BB66,#0A7733)',
   sapphire: 'linear-gradient(135deg,#2244EE,#0A1888)',
@@ -29,7 +31,7 @@ export function GemPicker() {
   return (
     <div>
       <p style={{ fontSize:10, fontWeight:500, color:'var(--warm-gray)', letterSpacing:'1.5px', textTransform:'uppercase', marginBottom:10 }}>Gemstone</p>
-      <div style={{ display:'grid', gridTemplateColumns:'repeat(8,1fr)', gap:8 }}>
+      <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(72px,1fr))', gap:8 }}>
         {GEMS.map(({ value, label, origin }) => {
           const on = config.gem === value;
           return (

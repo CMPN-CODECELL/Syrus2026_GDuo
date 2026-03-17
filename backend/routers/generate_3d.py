@@ -1,9 +1,9 @@
 """
 backend/routers/generate_3d.py
 
-Real neural 2D→3D pipeline using TripoSR (Stability AI + Tripo AI).
-Calls the free HuggingFace Space via gradio_client — no API key needed.
-Falls back to TripoSG Space if TripoSR is busy.
+Real neural 2D→3D pipeline using Wonder3D.
+Calls free HuggingFace Spaces via gradio_client — no API key needed.
+Falls back to InstantMesh if Wonder3D is busy.
 
 Install:
     pip install gradio_client huggingface_hub trimesh
@@ -14,12 +14,15 @@ import uuid
 import asyncio
 import tempfile
 import shutil
+import io
 from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, UploadFile, File, HTTPException
 from fastapi.responses import FileResponse
 import httpx
+from PIL import Image, ImageEnhance
+import numpy as np
 
 
 
@@ -29,22 +32,68 @@ router = APIRouter()
 CACHE_DIR = Path("/tmp/jewel_3d_cache")
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
-# ── HuggingFace Spaces that offer free TripoSR inference ─────────────────────
+# ── HuggingFace Spaces that offer Zero123/Wonder3D/InstantMesh inference ─────
 # All of these are public Gradio Spaces — no payment required.
 # We try them in order; first one that responds wins.
-TRIPOSR_SPACES = [
-    "stabilityai/TripoSR",           # Official Stability AI Space
-    "JeffreyXiang/TRELLIS",          # TRELLIS (Microsoft, SOTA 2025)
-    "ZhengPeng7/BiRefNet_demo",      # Fallback if above are down
+ZERO123_SPACES = [
+    s.strip() for s in os.environ.get("ZERO123_SPACE", "").split(",") if s.strip()
+]
+WONDER3D_SPACES = [
+    "OpenGVLab/Wonder3D",            # Official Wonder3D Space
+]
+INSTANTMESH_SPACES = [
+    "TencentARC/InstantMesh",        # InstantMesh fallback
 ]
 
 HF_TOKEN = os.environ.get("HF_TOKEN", "")  # Optional: speeds up rate limits
 
-# ── Core: call TripoSR Space via gradio_client ────────────────────────────────
+# ── Preprocess: background removal + tight crop ──────────────────────────────
 
-async def _run_triposr(image_bytes: bytes, media_type: str) -> Optional[Path]:
+def _preprocess_image(image_bytes: bytes, media_type: str) -> Path:
+    ext = ".jpg" if "jpeg" in media_type else ".png"
+    tmp_img = Path(tempfile.mktemp(suffix=ext))
+    img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
+
+    # Boost contrast slightly to help separation
+    img = ImageEnhance.Contrast(img).enhance(1.15)
+
+    arr = np.array(img).astype(np.float32) / 255.0
+    rgb = arr[..., :3]
+    # Background heuristic: near-white or very low saturation
+    maxc = rgb.max(axis=2)
+    minc = rgb.min(axis=2)
+    sat = (maxc - minc) / (maxc + 1e-6)
+    bright = maxc
+    bg = (bright > 0.92) & (sat < 0.10)
+
+    # Set background alpha to 0
+    arr[..., 3] = np.where(bg, 0.0, arr[..., 3])
+
+    # Crop to non-transparent bbox
+    alpha = arr[..., 3]
+    ys, xs = np.where(alpha > 0.05)
+    if len(xs) > 20 and len(ys) > 20:
+        x0, x1 = xs.min(), xs.max()
+        y0, y1 = ys.min(), ys.max()
+        # Add padding
+        pad = int(max(img.size) * 0.06)
+        x0 = max(0, x0 - pad)
+        y0 = max(0, y0 - pad)
+        x1 = min(img.size[0] - 1, x1 + pad)
+        y1 = min(img.size[1] - 1, y1 + pad)
+        arr = arr[y0:y1 + 1, x0:x1 + 1, :]
+
+    out = Image.fromarray((arr * 255).astype(np.uint8))
+    out = out.resize((512, 512), Image.LANCZOS)
+    tmp_img.write_bytes(b"")
+    out.save(tmp_img)
+    return tmp_img
+
+# ── Core: call Wonder3D Space via gradio_client ───────────────────────────────
+
+async def _run_wonder3d(image_bytes: bytes, media_type: str) -> Optional[Path]:
     """
-    Submit image to TripoSR HuggingFace Space and get back a GLB file.
+    Submit image to Wonder3D HuggingFace Space and get back a GLB file.
     Uses gradio_client which is completely free.
     Returns path to the GLB file, or None on failure.
     """
@@ -57,17 +106,12 @@ async def _run_triposr(image_bytes: bytes, media_type: str) -> Optional[Path]:
         )
 
     # Save image to a temp file (gradio_client needs a file path)
-    ext = ".jpg" if "jpeg" in media_type else ".png"
-    tmp_img = Path(tempfile.mktemp(suffix=ext))
-    tmp_img.write_bytes(image_bytes)
+    tmp_img = _preprocess_image(image_bytes, media_type)
 
     loop = asyncio.get_event_loop()
 
     try:
-        result = await loop.run_in_executor(
-            None,
-            lambda: _gradio_call(str(tmp_img))
-        )
+        result = await loop.run_in_executor(None, lambda: _gradio_call(str(tmp_img)))
         return result
     finally:
         tmp_img.unlink(missing_ok=True)
@@ -76,13 +120,14 @@ async def _run_triposr(image_bytes: bytes, media_type: str) -> Optional[Path]:
 def _gradio_call(image_path: str) -> Optional[Path]:
     """
     Synchronous gradio_client call — runs in thread pool.
-    Tries TripoSR first, then TRELLIS as fallback.
+    Tries Zero123 first (if provided), then Wonder3D, then InstantMesh as fallback.
     """
     from gradio_client import Client, handle_file
 
-    spaces_to_try = [
-        ("stabilityai/TripoSR",    _call_triposr_space),
-        ("JeffreyXiang/TRELLIS",   _call_trellis_space),
+    spaces_to_try = [(s, _call_zero123_space) for s in ZERO123_SPACES] + [
+        (s, _call_wonder3d_space) for s in WONDER3D_SPACES
+    ] + [
+        (s, _call_instantmesh_space) for s in INSTANTMESH_SPACES
     ]
 
     for space_name, caller in spaces_to_try:
@@ -99,138 +144,115 @@ def _gradio_call(image_path: str) -> Optional[Path]:
     return None
 
 
-def _call_triposr_space(image_path: str, space: str) -> Optional[str]:
-    """Call stabilityai/TripoSR Space."""
-    from gradio_client import Client, handle_file
-
-    hf_kwargs = {"hf_token": HF_TOKEN} if HF_TOKEN else {}
-    client = Client(space, **hf_kwargs)
-
-    # Step 1: preprocess (background removal)
-    preprocessed = client.predict(
-        image=handle_file(image_path),
-        do_remove_bg=True,
-        api_name="/preprocess",
-    )
-
-    # Step 2: generate 3D
-    result = client.predict(
-        image=handle_file(preprocessed),
-        mc_resolution=512,          # Increased for maximum detail
-        api_name="/generate_3d",
-    )
-
-    # Result is a tuple: (model_3d_path, render_video_path)
-    if isinstance(result, (list, tuple)):
-        glb_path = result[0]
-    else:
-        glb_path = result
-
-    # Copy to our cache with a stable name
-    out = CACHE_DIR / f"{uuid.uuid4()}.glb"
-    shutil.copy2(glb_path, out)
-    return str(out)
-
-
-def _call_trellis_space(image_path: str, space: str) -> Optional[str]:
-    """Call JeffreyXiang/TRELLIS Space (Microsoft TRELLIS, SOTA 2025)."""
-    from gradio_client import Client, handle_file
-
-    hf_kwargs = {"hf_token": HF_TOKEN} if HF_TOKEN else {}
-    client = Client(space, **hf_kwargs)
-
-    # Session init
-    client.predict(api_name="/start_session")
-
-    # Upload image
-    client.predict(
-        image=handle_file(image_path),
-        api_name="/preprocess_image",
-    )
-
-    # Generate 3D (returns video preview + GLB)
-    result = client.predict(
-        seed=42,
-        ss_guidance_strength=7.5,
-        ss_sampling_steps=12,
-        slat_guidance_strength=3.0,
-        slat_sampling_steps=12,
-        api_name="/image_to_3d",
-    )
-
-    # Extract GLB from result
-    glb_path = None
+def _extract_glb_path(result) -> Optional[str]:
     if isinstance(result, (list, tuple)):
         for item in result:
             if isinstance(item, str) and item.endswith(".glb"):
-                glb_path = item
-                break
+                return item
             if isinstance(item, dict) and "value" in item:
                 v = item["value"]
                 if isinstance(v, str) and v.endswith(".glb"):
-                    glb_path = v
-                    break
-
-    if not glb_path:
-        return None
-
-    out = CACHE_DIR / f"{uuid.uuid4()}.glb"
-    shutil.copy2(glb_path, out)
-    return str(out)
+                    return v
+    if isinstance(result, str) and result.endswith(".glb"):
+        return result
+    return None
 
 
-# ── Fallback: install TripoSR locally if gradio_client fails ─────────────────
-
-async def _run_triposr_local(image_bytes: bytes) -> Optional[Path]:
+def _call_zero123_space(image_path: str, space: str) -> Optional[str]:
     """
-    Run TripoSR locally if the package is installed.
-    Install: pip install tsr  (the official TripoSR pip package)
-    Much slower (~60s CPU) but fully offline.
+    Call a Zero123 Space that outputs a GLB/mesh.
+    NOTE: Many Zero123 Spaces only output novel views (images), not meshes.
+    This will return None if no GLB is found.
     """
+    from gradio_client import Client, handle_file
+
+    hf_kwargs = {"hf_token": HF_TOKEN} if HF_TOKEN else {}
+    client = Client(space, **hf_kwargs)
+
+    api_info = None
     try:
-        import torch
-        from tsr.system import TSR
-        from tsr.utils import remove_background, resize_foreground
-        import PIL.Image as PILImage
-        import numpy as np
-    except ImportError:
-        return None
+        api_info = client.view_api()
+    except Exception:
+        api_info = None
 
-    loop = asyncio.get_event_loop()
+    candidate_api = []
+    if api_info and isinstance(api_info, dict):
+        named = api_info.get("named_endpoints", {})
+        for name in named.keys():
+            low = name.lower()
+            if "3d" in low or "mesh" in low or "recon" in low or "image_to_3d" in low:
+                candidate_api.append(name)
 
-    def _run():
-        img = PILImage.open(io.BytesIO(image_bytes)).convert("RGBA")
+    candidate_api += ["/image_to_3d", "/generate_3d", "/predict", "/run"]
 
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-        print(f"🔄 Running TripoSR locally on {device}…")
+    for api_name in candidate_api:
+        try:
+            result = client.predict(image=handle_file(image_path), api_name=api_name)
+            glb_path = _extract_glb_path(result)
+            if glb_path:
+                out = CACHE_DIR / f"{uuid.uuid4()}.glb"
+                shutil.copy2(glb_path, out)
+                return str(out)
+        except Exception:
+            continue
+    return None
 
-        model = TSR.from_pretrained(
-            "stabilityai/TripoSR",
-            config_name="config.yaml",
-            weight_name="model.ckpt",
-        )
-        model.renderer.set_chunk_size(131072)
-        model.to(device)
 
-        # Background removal + foreground resize
-        img_no_bg = remove_background(img)
-        img_fg    = resize_foreground(img_no_bg, 0.85)
+def _call_wonder3d_space(image_path: str, space: str) -> Optional[str]:
+    """Call Wonder3D Space with flexible API discovery."""
+    from gradio_client import Client, handle_file
 
-        # Run model
-        with torch.no_grad():
-            scene_codes = model([img_fg], device=device)
+    hf_kwargs = {"hf_token": HF_TOKEN} if HF_TOKEN else {}
+    client = Client(space, **hf_kwargs)
 
-        meshes = model.extract_mesh(scene_codes, resolution=512)
-        out = CACHE_DIR / f"{uuid.uuid4()}.glb"
-        meshes[0].export(str(out))
-        print(f"✓ Local TripoSR done → {out}")
-        return out
-
+    api_info = None
     try:
-        return await loop.run_in_executor(None, _run)
-    except Exception as e:
-        print(f"⚠ Local TripoSR failed: {e}")
-        return None
+        api_info = client.view_api()
+    except Exception:
+        api_info = None
+
+    candidate_api = []
+    if api_info and isinstance(api_info, dict):
+        named = api_info.get("named_endpoints", {})
+        for name in named.keys():
+            low = name.lower()
+            if "3d" in low or "mesh" in low or "recon" in low or "image_to_3d" in low:
+                candidate_api.append(name)
+
+    candidate_api += ["/generate_3d", "/image_to_3d", "/predict", "/run"]
+
+    for api_name in candidate_api:
+        try:
+            result = client.predict(image=handle_file(image_path), api_name=api_name)
+            glb_path = _extract_glb_path(result)
+            if glb_path:
+                out = CACHE_DIR / f"{uuid.uuid4()}.glb"
+                shutil.copy2(glb_path, out)
+                return str(out)
+        except Exception:
+            continue
+    return None
+
+
+def _call_instantmesh_space(image_path: str, space: str) -> Optional[str]:
+    """Call InstantMesh Space with flexible API discovery."""
+    from gradio_client import Client, handle_file
+
+    hf_kwargs = {"hf_token": HF_TOKEN} if HF_TOKEN else {}
+    client = Client(space, **hf_kwargs)
+
+    candidate_api = ["/image_to_3d", "/generate_3d", "/predict", "/run"]
+    for api_name in candidate_api:
+        try:
+            result = client.predict(image=handle_file(image_path), api_name=api_name)
+            glb_path = _extract_glb_path(result)
+            if glb_path:
+                out = CACHE_DIR / f"{uuid.uuid4()}.glb"
+                shutil.copy2(glb_path, out)
+                return str(out)
+        except Exception:
+            continue
+    return None
 
 
 # ── FastAPI Route ─────────────────────────────────────────────────────────────
@@ -238,13 +260,13 @@ async def _run_triposr_local(image_bytes: bytes) -> Optional[Path]:
 @router.post("/generate-3d")
 async def generate_3d(image: UploadFile = File(...)):
     """
-    Accept a ring image, run it through TripoSR (free HuggingFace Space),
+    Accept a ring image, run it through Zero123/Wonder3D (free HuggingFace Space),
     and return the resulting GLB file for display in Three.js / model-viewer.
 
     Priority:
-    1. TripoSR HuggingFace Space (stabilityai/TripoSR) — free, cloud GPU
-    2. TRELLIS HuggingFace Space (JeffreyXiang/TRELLIS) — free, SOTA 2025
-    3. Local TripoSR (if tsr package installed) — free, uses your CPU/GPU
+    1. Zero123 HuggingFace Space (if ZERO123_SPACE is set)
+    2. Wonder3D HuggingFace Space — free, cloud GPU
+    3. InstantMesh HuggingFace Space — free fallback
     """
     if not image.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="Not an image file")
@@ -252,19 +274,14 @@ async def generate_3d(image: UploadFile = File(...)):
     contents = await image.read()
 
     # Try cloud Spaces first
-    glb_path = await _run_triposr(contents, image.content_type)
-
-    # If cloud fails, try local
-    if not glb_path:
-        import io
-        glb_path = await _run_triposr_local(contents)
+    glb_path = await _run_wonder3d(contents, image.content_type)
 
     if not glb_path or not glb_path.exists():
         raise HTTPException(
             status_code=503,
             detail=(
                 "3D generation unavailable. "
-                "Either HuggingFace Spaces are busy or gradio_client is not installed. "
+                "Either Wonder3D/InstantMesh Spaces are busy or gradio_client is not installed. "
                 "Run: pip install gradio_client"
             )
         )

@@ -4,7 +4,8 @@ import { useJewelryStore } from '@/store/jewelryStore';
 import { useRingStore }    from '@/store/ringStore';
 import axios from 'axios';
 
-const GEM_MULTS: Record<string,number>   = { diamond:1500, ruby:800, emerald:900, sapphire:750, amethyst:150, topaz:120, morganite:200, none:0 };
+const BAND_BASE = 0.08;
+const GEM_MULTS: Record<string,number>   = { diamond:1500, ruby:800, emerald:900, sapphire:750, amethyst:150, topaz:120, morganite:200, 'cubic-zirconia':60, none:0 };
 const STYLE_MULTS: Record<string,number> = { solitaire:1.0, halo:1.6, eternity:2.5, cluster:2.0, split:1.1, pave:1.8 };
 
 function InfoRow({ label, value }: { label:string; value:string }) {
@@ -32,7 +33,9 @@ export const JewelryInsightsPanel = () => {
   }, [setPrices]);
 
   const activeMetalPrice = prices[config.metal as keyof typeof prices] || 0;
-  const metalCost  = activeMetalPrice * meshVolume;
+  const bandFactor = Math.min(Math.max(Math.pow((config.bandWidth || BAND_BASE) / BAND_BASE, 1.15), 0.65), 1.75);
+  const effectiveVolume = meshVolume * bandFactor;
+  const metalCost  = activeMetalPrice * effectiveVolume;
   const gemUnit    = GEM_MULTS[config.gem]   || 0;
   const styleMult  = STYLE_MULTS[config.style] || 1.0;
   const gemCost    = gemUnit * config.gemSize * styleMult;
@@ -100,7 +103,7 @@ export const JewelryInsightsPanel = () => {
               {[
                 [`Material (${config.metal})`,`$${activeMetalPrice}/g`],
                 [`Gem (${config.gem})`,`$${(gemUnit*styleMult).toFixed(0)}/ct`],
-                ['Est. volume',`${meshVolume.toFixed(2)} cm³`],
+                ['Est. volume',`${effectiveVolume.toFixed(2)} cm³`],
               ].map(([l,v])=>(
                 <div key={l} style={{ display:'flex', justifyContent:'space-between', marginBottom:5 }}>
                   <span style={{ fontSize:9, fontWeight:600, color:'rgba(255,255,255,0.55)', textTransform:'uppercase', letterSpacing:'0.8px' }}>{l}</span>

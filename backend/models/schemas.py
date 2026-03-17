@@ -5,10 +5,10 @@ from pydantic import BaseModel, Field
 class RingConfig(BaseModel):
     style: Literal["solitaire", "halo", "eternity", "cluster", "split", "pave"] = "solitaire"
     metal: Literal["gold", "silver", "platinum", "rose-gold", "blackened"] = "gold"
-    gem: Literal["diamond", "ruby", "emerald", "sapphire", "amethyst", "topaz", "morganite", "none"] = "diamond"
+    gem: Literal["diamond", "cubic-zirconia", "ruby", "emerald", "sapphire", "amethyst", "topaz", "morganite", "none"] = "diamond"
     gemShape: Literal["round", "princess", "emerald-cut", "marquise", "oval", "pear", "cushion"] = "round"
-    gemSize: float = Field(default=1.0, ge=0.3, le=2.2)
-    bandWidth: float = Field(default=0.14, ge=0.07, le=0.32)
+    gemSize: float = Field(default=0.65, ge=0.3, le=2.2)
+    bandWidth: float = Field(default=0.07, ge=0.07, le=0.32)
     bandProfile: Literal["flat", "semi-flat", "round", "high-dome", "knife-edge"] = "round"
     engraving: Optional[str] = None
     ringSize: Optional[float] = None

@@ -6,7 +6,7 @@ JewelAI is a high-end digital jewelry studio that bridges the gap between imagin
 ## 🌟 Key Features
 
 ### 1. 2D to 3D Neural Reconstruction
-Transform any single image of a ring into a high-fidelity 3D model using state-of-the-art neural reconstruction (powered by Hunyuan3D/TripoSR).
+Transform any single image of a ring into a high-fidelity 3D model using state-of-the-art neural reconstruction (powered by Wonder3D).
 
 ### 2. Intelligent Jewelry Assistant
 A sophisticated AI concierge (powered by Gemini) that understands your design preferences, detects jewelry components from your uploads, and helps you refine your dream design through natural conversation.
@@ -38,7 +38,8 @@ Get real-time market value estimations based on your custom design, factoring in
 - **Core**: FastAPI (Python)
 - **AI/ML**: 
   - **Gemini 1.5 Pro/Flash**: LLM for chatbot and visual analysis.
-  - **Wonder3D**: For 2D-to-3D generation.
+  - **Zero123 (optional)**: For 2D-to-3D generation if configured.
+  - **Wonder3D**: Default 2D-to-3D generation.
   - **TencentARC/InstantMesh**: Fallback for stable 3D reconstruction.
 
 ---
